@@ -65,6 +65,12 @@ dialog::backdrop{background:#000b}
 dialog h2{margin:0 0 6px;font-size:18px}dialog p{margin:0 0 10px;font-size:14px;color:#c6c9cc}
 textarea{width:100%;height:38dvh;font:16px/1.4 "Courier New",monospace;background:#05100e;color:var(--cy);border:1px solid #000;border-radius:7px;padding:8px;white-space:pre;overflow:auto}
 .row{display:flex;gap:8px;margin-top:10px}.row button{flex:1}
+#sY .tools button{padding:0 2px;font-size:11.5px;white-space:nowrap}
+#rnd::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#4a2a24;margin-right:4px;vertical-align:1px}
+#rnd[aria-pressed=true]{color:#fff}#rnd[aria-pressed=true]::before{background:#5aff96;box-shadow:0 0 6px #5aff96}
+#hit{position:absolute;left:0;right:0;top:0;bottom:60px;z-index:3;background:transparent}
+#vid.full,#sY #vid.full{position:fixed;z-index:50;top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom);left:env(safe-area-inset-left);right:env(safe-area-inset-right);width:auto;max-height:none;aspect-ratio:auto;margin:0}
+body.full{background:#000}body.full #app{visibility:hidden}body.full #vid{visibility:visible}
 </style>
 </head>
 <body>
@@ -91,9 +97,9 @@ textarea{width:100%;height:38dvh;font:16px/1.4 "Courier New",monospace;backgroun
       <div class="tools"><button data-edit="R">Modifier les stations</button></div>
     </section>
     <section id="sY" hidden>
-      <div id="vid"><div id="yt"></div><p id="vmsg">Choisissez un favori ou collez un lien YouTube</p></div>
+      <div id="vid"><div id="yt"></div><div id="hit" role="button" aria-label="Plein écran / petit écran"></div><p id="vmsg">Choisissez un favori ou collez un lien YouTube</p></div>
       <form id="fs"><input id="q" type="search" placeholder="Artiste ou titre" aria-label="Rechercher sur YouTube" enterkeyhint="search"><a id="go" target="_blank" rel="noopener" href="https://www.youtube.com/">RECHERCHER</a></form>
-      <div class="tools"><button id="paste">COLLER</button><button id="fav">+ FAVORI</button><button data-edit="Y">LISTE</button></div>
+      <div class="tools"><button id="paste">COLLER</button><button id="fav">+ FAVORI</button><button id="rnd" aria-pressed="false">ALÉATOIRE</button><button data-edit="Y">LISTE</button></div>
       <ul class="list" id="lY"></ul>
     </section>
     <section id="sF" hidden>
@@ -174,6 +180,7 @@ function draw(k){
 function mark(){for(const k of 'RYF')[...$('l'+k).children].forEach((li,i)=>li.classList.toggle('cur',k===mode&&i===idx))}
 function show(t){
   if(tab==='Y'&&t!=='Y'&&mode==='Y'&&want) pause();   /* le clip n'est plus visible : pause */
+  if(t!=='Y') full(false);
   tab=t; $('app').classList.toggle('y',t==='Y'); for(const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected',b.dataset.t===t);
   for(const k of 'RYF') $('s'+k).hidden=k!==t;
   if(t==='Y') ytInit();
@@ -215,7 +222,22 @@ function play(){
   if(mode==='R') return start('R',idx);   /* la radio reprend en direct */
   want=true; if(mode==='Y'){if(tab!=='Y')show('Y'); if(P&&ready)P.playVideo()} else sound();
 }
-function step(d){const n=L[mode].length; if(n){if(mode==='Y')show('Y');start(mode,idx<0?0:(idx+d+n)%n)}}
+function step(d){
+  const n=L[mode].length; if(!n) return;
+  if(mode==='Y'){show('Y'); if(shuf){ if(d>0) return start('Y',rndIdx());
+      /* précédent : la vidéo écoutée juste avant */
+      if(hist.length>=2){hist.pop(); const k=hist.pop(), i=L.Y.findIndex(x=>x.k===k); if(i>=0) return start('Y',i)} say('Début de l’historique'); return }}
+  start(mode,idx<0?0:(idx+d+n)%n)
+}
+/* Lecture aléatoire des favoris : chacun passe une fois avant un nouveau tirage */
+let shuf=get('sh.shuf')==='1'; const hist=[], done=new Set();
+function rndIdx(){
+  const n=L.Y.length, k=cur&&cur.k; if(!n) return -1;
+  let r=[...L.Y.keys()].filter(i=>!done.has(L.Y[i].k)&&L.Y[i].k!==k);
+  if(!r.length){done.clear(); r=[...L.Y.keys()].filter(i=>n===1||L.Y[i].k!==k)}
+  return r[Math.floor(Math.random()*r.length)];
+}
+function rndUi(){$('rnd').setAttribute('aria-pressed',shuf)}
 $('play').onclick=()=>want?pause():play(); $('prev').onclick=()=>step(-1); $('next').onclick=()=>step(1);
 au.onplaying=()=>{if(mode==='Y')return;want=true;ui(true);say(mode==='R'?'En direct':'Lecture',true)};
 au.onwaiting=()=>{if(mode!=='Y'&&want)say('Chargement…',true)};
@@ -237,11 +259,11 @@ window.onYouTubeIframeAPIReady=()=>{P=new YT.Player('yt',{width:'100%',height:'1
     if(mode!=='Y') {if(e.data===1)P.pauseVideo();return}
     if(e.data===1){want=true;ui(true);say('Lecture',true);const t=P.getVideoData().title;if(t){cur.n=t;meta(t)}}
     else if(e.data===2){want=false;ui(false);say('Pause',true)}
-    else if(e.data===0){if(idx>=0&&idx<L.Y.length-1)start('Y',idx+1);else{want=false;ui(false);say('Fin',true)}}
+    else if(e.data===0){full(false);if(shuf&&L.Y.length)start('Y',rndIdx());else if(idx>=0&&idx<L.Y.length-1)start('Y',idx+1);else{want=false;ui(false);say('Fin',true)}}
     else if(e.data===5||e.data===-1) say('Appuyez sur la vidéo si elle ne démarre pas',true);
   },
   onError:e=>{want=false;ui(false);say(e.data===100?'Vidéo introuvable ou privée':[101,150,153].includes(e.data)?'Lecture refusée hors de YouTube':'Erreur YouTube '+e.data,true)}}})};
-function ytPlay(k){cur={k,n:idx>=0?L.Y[idx].n:''};$('vmsg').hidden=true;show('Y');ytInit();if(ready)P.loadVideoById(k);else wait=k}
+function ytPlay(k){if(hist[hist.length-1]!==k){hist.push(k);if(hist.length>200)hist.shift()} done.add(k); cur={k,n:idx>=0?L.Y[idx].n:''};$('vmsg').hidden=true;show('Y');ytInit();if(ready)P.loadVideoById(k);else wait=k}
 function ytOpen(t){
   const k=ytKey(t); if(!k){say('Ce n’est pas un lien de vidéo YouTube');return}
   const i=L.Y.findIndex(x=>x.k===k); if(i>=0) return start('Y',i);
@@ -254,6 +276,14 @@ $('fav').onclick=()=>{
   if(!cur.n){say('Attendez le début de la lecture');return}
   L.Y.push({n:cur.n.replace(/[\r\n|]+/g,' ').replace(/^[#\s]+/,''),k:cur.k}); idx=mode==='Y'?L.Y.length-1:idx; draw('Y'); say(put('sh.Y',dump.Y())?'Favori ajouté':'Favori non enregistré');
 };
+$('rnd').onclick=()=>{
+  shuf=!shuf; done.clear(); put('sh.shuf',shuf?'1':'0'); rndUi(); say(shuf?'Lecture aléatoire':'Lecture dans l’ordre');
+  if(shuf&&L.Y.length&&!(mode==='Y'&&want)) start('Y',rndIdx());
+};
+rndUi();
+/* Appui sur le clip : plein écran, nouvel appui : petit écran (la barre YouTube reste en bas) */
+function full(on){$('vid').classList.toggle('full',on);document.body.classList.toggle('full',on)}
+$('hit').onclick=()=>{const on=!$('vid').classList.contains('full'); if(on&&!cur) return; full(on)};
 const link=()=>{const q=$('q').value.trim();$('go').href=q?'https://www.youtube.com/results?search_query='+encodeURIComponent(q):'https://www.youtube.com/'};
 $('q').oninput=()=>{const v=$('q').value;if(ytKey(v)){$('q').value='';$('q').blur();link();ytOpen(v)}else link()};
 $('fs').onsubmit=e=>{e.preventDefault();link();$('go').click()};
