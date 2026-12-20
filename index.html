@@ -338,6 +338,19 @@ setInterval(()=>{
 },500);
 for(const b of document.querySelectorAll('nav button')) b.onclick=()=>show(b.dataset.t);
 draw('R');draw('Y');loadF();
+/* Favoris envoyés par le PC (bouton VERS L'IPHONE) : la liste du PC remplace celle-ci, les favoris propres à l'iPhone restent à la suite */
+async function pcFavs(){
+  try{
+    const r=await fetch('favoris.txt?t='+Date.now(),{cache:'no-store'}); if(!r.ok) return;
+    const t=await r.text(); if(!t.trim()||t===get('sh.Yimp')) return;
+    const n=parse(t,true); if(!n.length) return;
+    const k=mode==='Y'&&idx>=0?L.Y[idx].k:null, extra=L.Y.filter(x=>!n.some(y=>y.k===x.k));
+    L.Y=n.concat(extra); put('sh.Y',dump.Y()); put('sh.Yimp',t);
+    if(k) idx=L.Y.findIndex(x=>x.k===k);
+    draw('Y'); say(n.length+' favoris reçus du PC');
+  }catch(e){}
+}
+pcFavs(); document.addEventListener('visibilitychange',()=>{if(!document.hidden)pcFavs()});
 if('serviceWorker' in navigator&&location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
